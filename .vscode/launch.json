@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: Debug pytest (single file)",
+      "type": "python",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["tests/test_train_bpe.py", "-q"],
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Run in integrated terminal: uv run pytest tests/test_train_bpe.py",
+      "type": "pwa-node",
+      "request": "launch",
+      "runtimeExecutable": "bash",
+      "args": ["-lc", "uv run pytest tests/test_train_bpe.py"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

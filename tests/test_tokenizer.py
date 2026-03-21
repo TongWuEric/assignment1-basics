@@ -454,7 +454,6 @@ def _encode_iterable(tokenizer, iterable):
     """
     yield from tokenizer.encode_iterable(iterable)
 
-
 @memory_limit(int(1e6))
 def _encode(tokenizer, text):
     """

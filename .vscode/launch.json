@@ -6,17 +6,17 @@
       "type": "python",
       "request": "launch",
       "module": "pytest",
-      "args": ["tests/test_train_bpe.py", "-q"],
+      "args": ["tests/test_tokenizer.py", "-q"],
       "console": "integratedTerminal",
       "justMyCode": false,
       "cwd": "${workspaceFolder}"
     },
     {
-      "name": "Run in integrated terminal: uv run pytest tests/test_train_bpe.py",
+      "name": "Run in integrated terminal: uv run pytest tests/test_tokenizer.py",
       "type": "pwa-node",
       "request": "launch",
       "runtimeExecutable": "bash",
-      "args": ["-lc", "uv run pytest tests/test_train_bpe.py"],
+      "args": ["-lc", "uv run pytest tests/test_tokenizer.py"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
     }

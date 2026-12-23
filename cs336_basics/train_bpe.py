@@ -151,6 +151,7 @@ def train_bpe(
     for i in range(vocab_size - len(vocab)):
         find_merge(merges, pair_dict)
         update_pair(merges, pair_dict, pretokenization_dict)
+        #also need to check if the merges is already in the vocab so that we can stop early?
         vocab[current_next_id] = merges[-1][0]+merges[-1][1]
         current_next_id += 1
     return vocab, merges

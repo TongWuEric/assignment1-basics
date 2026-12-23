@@ -10,6 +10,8 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from cs336_basics.train_bpe import train_bpe
 from cs336_basics.tokenizer import Tokenizer
+from torch.distributions import Categorical
+from cs336_basics.transformer import Linear,Embedding, RMSNorm, SwiGLU, RoPE, Softmax, Attention,MultiHeadAttention,MultiHeadAttentionRope, TransformerBlock, TransformerLM,CrossEntropy,AdamW,LearningRateSchedule,GradientClip,DataLoading,save_checkpoint,load_checkpoint,SoftmaxTemperature
 def run_linear(
     d_in: int,
     d_out: int,
@@ -28,8 +30,9 @@ def run_linear(
     Returns:
         Float[Tensor, "... d_out"]: The transformed output of your linear module.
     """
-
-    raise NotImplementedError
+    model = Linear(d_in, d_out)
+    model.load_state_dict({"weight": weights})
+    return model(in_features)
 
 
 def run_embedding(
@@ -50,8 +53,12 @@ def run_embedding(
     Returns:
         Float[Tensor, "... d_model"]: Batch of embeddings returned by your Embedding layer.
     """
-
-    raise NotImplementedError
+    model = Embedding(vocab_size, d_model)
+    model.load_state_dict({"weight": weights})
+    #this calcualte the prediction. so it doesn't need no_grad or eval mode, since we won't be doing backpropagation on the weights.
+    #https://www.linkedin.com/pulse/backpropogation-pytorch-part-3-disabling-functions-eval-gina-lee-nqwee/
+    #boardcasting https://docs.pytorch.org/docs/2.11/notes/broadcasting.html#broadcasting-semantics
+    return model(token_ids)
 
 
 def run_swiglu(
@@ -83,7 +90,13 @@ def run_swiglu(
     # swiglu.w1.weight.data = w1_weight
     # swiglu.w2.weight.data = w2_weight
     # swiglu.w3.weight.data = w3_weight
-    raise NotImplementedError
+    swiglu = SwiGLU(d_model, d_ff)
+    swiglu.load_state_dict({
+    "w1": w1_weight,
+    "w2": w2_weight,
+    "w3": w3_weight,
+    })
+    return swiglu(in_features)
 
 
 def run_scaled_dot_product_attention(
@@ -104,7 +117,7 @@ def run_scaled_dot_product_attention(
     Returns:
         Float[Tensor, " ... queries d_v"]: Output of SDPA
     """
-    raise NotImplementedError
+    return Attention(Q,K,V,mask)
 
 
 def run_multihead_self_attention(
@@ -138,8 +151,8 @@ def run_multihead_self_attention(
         Float[Tensor, " ... sequence_length d_out"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
-    raise NotImplementedError
-
+    model = MultiHeadAttention(d_model, num_heads, q_proj_weight, k_proj_weight, v_proj_weight, o_proj_weight)
+    return model(in_features)
 
 def run_multihead_self_attention_with_rope(
     d_model: int,
@@ -178,7 +191,8 @@ def run_multihead_self_attention_with_rope(
         Float[Tensor, " ... sequence_length d_out"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
-    raise NotImplementedError
+    model = MultiHeadAttentionRope(d_model, num_heads, max_seq_len, theta, q_proj_weight, k_proj_weight, v_proj_weight, o_proj_weight)
+    return model(in_features, token_positions)
 
 
 def run_rope(
@@ -200,7 +214,8 @@ def run_rope(
     Returns:
         Float[Tensor, " ... sequence_length d_k"]: Tensor with RoPEd input.
     """
-    raise NotImplementedError
+    model = RoPE(theta, d_k, max_seq_len)
+    return model(in_query_or_key, token_positions)
 
 
 def run_transformer_block(
@@ -273,8 +288,8 @@ def run_transformer_block(
         Float[Tensor, "batch sequence_length d_model"] Tensor with the output of
         running the Transformer block on the input features while using RoPE.
     """
-    raise NotImplementedError
-
+    model = TransformerBlock(d_model, num_heads, d_ff, max_seq_len, theta, weights)
+    return model(in_features)
 
 def run_transformer_lm(
     vocab_size: int,
@@ -355,7 +370,46 @@ def run_transformer_lm(
         Float[Tensor, "batch_size sequence_length vocab_size"]: Tensor with the predicted unnormalized
         next-word distribution for each token.
     """
-    raise NotImplementedError
+    model = TransformerLM(vocab_size,
+                        context_length,
+                        d_model,
+                        num_layers,
+                        num_heads,
+                        d_ff,
+                        rope_theta,
+                        weights)
+    res = model(in_indices)
+    #decoding
+    decoding_res = SoftmaxTemperature(res,dim=-1,temperature=1)
+    probs = decoding_res[:,-1,:]
+    dist_softmax = Categorical(probs)
+    sample = dist_softmax.sample() # Returns the index of the sampled class
+    print("sampled based on temperature softmax: ", sample)
+    # Nucleus
+    p = torch.tensor(0.8) #top p threshold
+    values, indices = torch.sort(probs, descending=True)
+    
+    limit_idx = torch.zeros_like(torch.empty(values.shape[0]))
+
+    for batch in range(values.shape[0]):
+        cur_sum = torch.tensor(0)
+        for i, i_idx in zip(values[batch], indices[batch]):
+            cur_sum = cur_sum + i
+            if cur_sum >= p:
+                limit_idx[batch] = i_idx
+                break
+
+    top_p_idx = [indices[batch, :int(limit_idx[batch])]  for batch in range(values.shape[0])]
+    i = 0
+    for idx in top_p_idx:
+        top_p_prob = probs[i,idx]
+        top_p_prob = SoftmaxTemperature(top_p_prob,dim=-1,temperature=1)
+        dist_nucleus = Categorical(top_p_prob)
+        sample = dist_nucleus.sample() # Returns the index of the sampled class
+        print("sampled based on temperature softmax: ", sample)
+        i+=1
+    return res
+    
 
 
 def run_rmsnorm(
@@ -378,7 +432,9 @@ def run_rmsnorm(
         Float[Tensor,"... d_model"]: Tensor of with the same shape as `in_features` with the output of running
         RMSNorm of the `in_features`.
     """
-    raise NotImplementedError
+    mode = RMSNorm(d_model, eps)
+    mode.load_state_dict({"g": weights})
+    return mode(in_features)
 
 
 def run_silu(in_features: Float[Tensor, " ..."]) -> Float[Tensor, " ..."]:
@@ -415,7 +471,7 @@ def run_get_batch(
         is the sampled input sequences, and the second tuple item is the corresponding
         language modeling labels.
     """
-    raise NotImplementedError
+    return DataLoading(dataset, batch_size, context_length, device)
 
 
 def run_softmax(in_features: Float[Tensor, " ..."], dim: int) -> Float[Tensor, " ..."]:
@@ -431,7 +487,7 @@ def run_softmax(in_features: Float[Tensor, " ..."], dim: int) -> Float[Tensor, "
         Float[Tensor, "..."]: Tensor of with the same shape as `in_features` with the output of
         softmax normalizing the specified `dim`.
     """
-    raise NotImplementedError
+    return Softmax(in_features, dim)
 
 
 def run_cross_entropy(
@@ -449,7 +505,7 @@ def run_cross_entropy(
     Returns:
         Float[Tensor, ""]: The average cross-entropy loss across examples.
     """
-    raise NotImplementedError
+    return CrossEntropy(inputs, targets)
 
 
 def run_gradient_clipping(parameters: Iterable[torch.nn.Parameter], max_l2_norm: float) -> None:
@@ -461,14 +517,14 @@ def run_gradient_clipping(parameters: Iterable[torch.nn.Parameter], max_l2_norm:
 
     The gradients of the parameters (parameter.grad) should be modified in-place.
     """
-    raise NotImplementedError
+    return GradientClip(parameters,max_l2_norm)
 
 
 def get_adamw_cls() -> Any:
     """
     Returns a torch.optim.Optimizer that implements AdamW.
     """
-    raise NotImplementedError
+    return AdamW
 
 
 def run_get_lr_cosine_schedule(
@@ -496,7 +552,11 @@ def run_get_lr_cosine_schedule(
     Returns:
         Learning rate at the given iteration under the specified schedule.
     """
-    raise NotImplementedError
+    return LearningRateSchedule(it,
+                                max_learning_rate,
+                                min_learning_rate,
+                                warmup_iters,
+                                cosine_cycle_iters)
 
 
 def run_save_checkpoint(
@@ -515,7 +575,7 @@ def run_save_checkpoint(
             we've completed.
         out (str | os.PathLike | BinaryIO | IO[bytes]): Path or file-like object to serialize the model, optimizer, and iteration to.
     """
-    raise NotImplementedError
+    return save_checkpoint(model,optimizer,iteration,out)
 
 
 def run_load_checkpoint(
@@ -536,7 +596,7 @@ def run_load_checkpoint(
     Returns:
         int: the previously-serialized number of iterations.
     """
-    raise NotImplementedError
+    return load_checkpoint(src,model,optimizer)
 
 
 def get_tokenizer(

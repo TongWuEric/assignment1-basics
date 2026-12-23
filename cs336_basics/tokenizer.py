@@ -51,7 +51,15 @@ class Tokenizer:
                 res_token_ids.extend(self.encode_text(part))
         return res_token_ids
                                                          
-
+    # Given an iterable of
+    # strings (e.g., a Python file handle), return a generator that lazily yields token IDs. This is
+    # required for memory-eﬀicient tokenization of large files that we cannot directly load into
+    # memory.
+    # In Python, yield is a keyword used inside a function to turn it into a generator, 
+    # which is a special, memory-efficient type of iterator. 
+    # Instead of computing all values at once and returning them in a list, 
+    # yield pauses the function's execution, returns a single value to the caller, 
+    # and remembers its exact state until the next value is requested
     def encode_iterable(self, iterable: Iterable[str]) -> Iterator[int]:
         for chunk in iterable:
             yield from self.encode(chunk)
